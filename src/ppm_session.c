@@ -362,6 +362,81 @@ esp_err_t ppmsession_doUnlock(const ppm_session_config_t * config, uint16_t * pr
     return result;
 }
 
+esp_err_t ppmsession_doRequestSeed(const ppm_session_config_t * config, uint32_t * seed) {
+    esp_err_t result = ESP_FAIL;
+    uint16_t * rx_data = NULL;
+
+    ESP_LOGD(TAG, "do request seed session");
+
+    size_t rx_length = handle_session(config, 0xFFFFu, 0xFFFFu, NULL, 0u, &rx_data);
+
+    if (rx_data != NULL) {
+        /* lets check the ack content */
+        if (rx_length == 4) {
+            if (seed != NULL) {
+                *seed = ((uint32_t)rx_data[2] << 16) | (uint32_t)rx_data[3];
+            }
+            result = ESP_OK;
+        } else {
+            ESP_LOGE(TAG, "incorrect request seed session response length");
+        }
+    } else {
+        /* no ack was received */
+        if (config->request_ack == true) {
+            /* we should have gotten an ack... but we did not */
+            ESP_LOGE(TAG, "no request seed session response received");
+        } else {
+            /* no response expected at all */
+            result = ESP_OK;
+        }
+    }
+
+    free(rx_data);
+
+    return result;
+}
+
+esp_err_t ppmsession_doSendKey(const ppm_session_config_t * config, uint32_t key) {
+    esp_err_t result = ESP_FAIL;
+    uint16_t * rx_data = NULL;
+
+    ESP_LOGD(TAG, "do send key session");
+
+    size_t rx_length = handle_session(config,
+                                      (uint16_t)(key >> 16),
+                                      (uint16_t)(key >> 0),
+                                      NULL,
+                                      0u,
+                                      &rx_data);
+
+    if (rx_data != NULL) {
+        /* lets check the ack content */
+        if (rx_length == 4) {
+            uint32_t retkey = ((uint32_t)rx_data[2] << 16) | (uint32_t)rx_data[3];
+            if (retkey == key) {
+                result = ESP_OK;
+            } else {
+                ESP_LOGE(TAG, "incorrect key response");
+            }
+        } else {
+            ESP_LOGE(TAG, "incorrect send key session response length");
+        }
+    } else {
+        /* no ack was received */
+        if (config->request_ack == true) {
+            /* we should have gotten an ack... but we did not */
+            ESP_LOGE(TAG, "no send key session response received");
+        } else {
+            /* no response expected at all */
+            result = ESP_OK;
+        }
+    }
+
+    free(rx_data);
+
+    return result;
+}
+
 esp_err_t ppmsession_doFlashProgKeys(const ppm_session_config_t * config, const uint16_t * prog_keys, size_t length) {
     esp_err_t result = ESP_FAIL;
     uint16_t * rx_data = NULL;
@@ -469,37 +544,39 @@ esp_err_t ppmsession_doEepromProgramming(const ppm_session_config_t * config,
 
     ESP_LOGD(TAG, "do eeprom programming session");
 
-    uint16_t eeprom_crc = crc_calc16bitCrc(data_bytes, data_length, 0x1D0Fu);
+    if (config->eeprom_crc_func != NULL) {
+        uint16_t eeprom_crc = config->eeprom_crc_func((const uint16_t *)(&data_bytes[0]), words_length);
 
-    uint16_t * rx_data = NULL;
-    size_t rx_length = handle_session(config,
-                                      page_offset,
-                                      eeprom_crc,
-                                      (uint16_t *)(&data_bytes[0]),
-                                      words_length,
-                                      &rx_data);
+        uint16_t * rx_data = NULL;
+        size_t rx_length = handle_session(config,
+                                          page_offset,
+                                          eeprom_crc,
+                                          (uint16_t *)(&data_bytes[0]),
+                                          words_length,
+                                          &rx_data);
 
-    if (rx_data != NULL) {
-        /* lets check the ack content */
-        ESP_LOGE(TAG, "crc calc = %d  chip = %d", eeprom_crc, rx_data[3]);
+        if (rx_data != NULL) {
+            /* lets check the ack content */
+            ESP_LOGE(TAG, "crc calc = %d  chip = %d", eeprom_crc, rx_data[3]);
 
-        if ((rx_length == 4) && (rx_data[3] == eeprom_crc)) {
-            result = ESP_OK;
+            if ((rx_length == 4) && (rx_data[3] == eeprom_crc)) {
+                result = ESP_OK;
+            } else {
+                ESP_LOGE(TAG, "incorrect eeprom programming response");
+            }
         } else {
-            ESP_LOGE(TAG, "incorrect eeprom programming response");
+            /* no ack was received */
+            if (config->request_ack == true) {
+                /* we should have gotten an ack... but we did not*/
+                ESP_LOGE(TAG, "no eeprom programming response received");
+            } else {
+                /* no response expected at all */
+                result = ESP_OK;
+            }
         }
-    } else {
-        /* no ack was received */
-        if (config->request_ack == true) {
-            /* we should have gotten an ack... but we did not*/
-            ESP_LOGE(TAG, "no eeprom programming response received");
-        } else {
-            /* no response expected at all */
-            result = ESP_OK;
-        }
+
+        free(rx_data);
     }
-
-    free(rx_data);
 
     return result;
 }
