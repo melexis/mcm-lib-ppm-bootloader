@@ -49,6 +49,7 @@ static const struct {
     {PPM_FAIL_MISSING_DATA, "no data for the memory in the hex file"},
     {PPM_FAIL_PROGRAMMING_FAILED, "programming failed"},
     {PPM_FAIL_VERIFY_FAILED, "verification failed"},
+    {PPM_FAIL_UNLOCK_MEMORIES, "failed unlocking memories"},
 };
 
 const char *ppm_err_to_string(ppm_err_t code) {

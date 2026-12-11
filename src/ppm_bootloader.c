@@ -58,6 +58,14 @@ static const char *TAG = "ppm_btl";
  */
 static flash_crc_func_t ppmbtl_getFlashCrcFunc(mlx_memory_type_t type);
 
+/** Get a pointer to the eeprom crc calculation method for a specific memory type
+ *
+ * @param[in]  type  type of memory to calculate crc for.
+ *
+ * @return  eeprom crc calculation method.
+ */
+static eeprom_crc_func_t ppmbtl_getEepromCrcFunc(mlx_memory_type_t type);
+
 /** Request the ic to enter into programming mode
  *
  * @param[in]  broadcast  en/disable broadcast mode during upload.
@@ -70,6 +78,16 @@ static ppm_err_t ppmbtl_enterProgrammingMode(bool broadcast,
                                              uint32_t bitrate,
                                              uint32_t pattern_time,
                                              const mlx_chip_t ** chip_info);
+
+/** Request to unlock the chip memories
+ *
+ * @remark  function passes silently for chips not supporting seed/key sessions.
+ * @param[in]  chip_info  information about the connected chip as returned by enter_programming_mode().
+ * @param[in]  flash_keys  flash protection keys for the chip (NULL or all 0's for chip default key).
+ * @return  an error code representing the result of the operation.
+ */
+static ppm_err_t ppmbtl_unlockMemories(const mlx_chip_t * chip_info,
+                                       const uint32_t flash_keys[4]);
 
 /** Request the ic to exit from programming mode
  *
@@ -157,15 +175,55 @@ const struct {
 } flash_crc_funcs[] = {
     {MEM_TYPE_GANYMEDE_XFE, crc_calcGanyXfeCrc},
     {MEM_TYPE_GANYMEDE_KF, crc_calcGanyKfCrc},
+    {MEM_TYPE_GANYMEDE_KF2, crc_calcGanyKf2FlashCrc},
     {MEM_TYPE_AMALTHEA_XFE, crc_calc24bitCrc},
     {MEM_TYPE_AMALTHEA_KF, crc_calc24bitCrc},
     {MEM_TYPE_AMALTHEA_XFE2, crc_calc24bitCrc},
 };
 
+/** Mapping to link memory type with their respective eeprom crc calculation function */
+const struct {
+    mlx_memory_type_t type;       /**< memory type */
+    eeprom_crc_func_t func;       /**< crc calculation function */
+} eeprom_crc_funcs[] = {
+    {MEM_TYPE_GANYMEDE_KF2, crc_calcGanyKf2Crc},
+    {MEM_TYPE_GANYMEDE_XFE, crc_calc16bitCrcCcit},
+    {MEM_TYPE_GANYMEDE_KF, crc_calc16bitCrcCcit},
+    {MEM_TYPE_AMALTHEA_XFE, crc_calc16bitCrcCcit},
+    {MEM_TYPE_AMALTHEA_KF, crc_calc16bitCrcCcit},
+    {MEM_TYPE_AMALTHEA_XFE2, crc_calc16bitCrcCcit},
+};
+
+static uint32_t keyCalculation(uint32_t seed, const uint32_t flash_prot_key[4]) {
+    uint32_t hashed = seed;
+
+    hashed ^= flash_prot_key[0];
+    for (uint8_t i = 0u; i < 7u; i++) {
+        uint32_t carry = (hashed >> 31) & 1u;
+        hashed = (hashed << 1) + carry;
+        if (carry == 1u) {
+            hashed -= flash_prot_key[1];
+            hashed ^= flash_prot_key[2];
+        }
+        hashed += flash_prot_key[3];
+    }
+
+    return hashed;
+}
+
 static flash_crc_func_t ppmbtl_getFlashCrcFunc(mlx_memory_type_t type) {
-    for (int i = 0; i < sizeof(flash_crc_funcs) / sizeof(flash_crc_funcs[1]); i++) {
+    for (int i = 0; i < sizeof(flash_crc_funcs) / sizeof(flash_crc_funcs[0]); i++) {
         if (flash_crc_funcs[i].type == type) {
             return flash_crc_funcs[i].func;
+        }
+    }
+    return NULL;
+}
+
+static eeprom_crc_func_t ppmbtl_getEepromCrcFunc(mlx_memory_type_t type) {
+    for (int i = 0; i < sizeof(eeprom_crc_funcs) / sizeof(eeprom_crc_funcs[0]); i++) {
+        if (eeprom_crc_funcs[i].type == type) {
+            return eeprom_crc_funcs[i].func;
         }
     }
     return NULL;
@@ -214,6 +272,46 @@ static ppm_err_t ppmbtl_enterProgrammingMode(bool broadcast,
             if ((*chip_info == NULL) || ((*chip_info)->bootloaders.ppm_loader == NULL)) {
                 result = PPM_FAIL_CHIP_NOT_SUPPORTED;
             }
+        }
+    } else {
+        result = PPM_FAIL_INTERNAL;
+    }
+
+    return result;
+}
+
+static ppm_err_t ppmbtl_unlockMemories(const mlx_chip_t * chip_info, const uint32_t flash_keys[4]) {
+    ppm_err_t result = PPM_FAIL_UNKNOWN;
+
+    if ((chip_info != NULL) && (chip_info->bootloaders.ppm_loader != NULL)) {
+        const mlx_ppm_loader_t * loader = chip_info->bootloaders.ppm_loader;
+        if (loader->seed_key_session) {
+            uint32_t seed = 0u;
+            ppm_session_config_t seed_cfg = PPM_SESSION_REQUEST_SEED_DEFAULT;
+            if (ppmsession_doRequestSeed(&seed_cfg, &seed) == ESP_OK) {
+                const uint32_t * keys = flash_keys;
+                if ((keys == NULL) ||
+                    ((keys[0] == 0u) && (keys[1] == 0u) && (keys[2] == 0u) && (keys[3] == 0u))) {
+                    if (chip_info->protection_key != NULL) {
+                        keys = chip_info->protection_key->defaults;
+                    }
+                }
+                if (keys != NULL) {
+                    uint32_t key = keyCalculation(seed, keys);
+                    ppm_session_config_t key_cfg = PPM_SESSION_SEND_KEY_DEFAULT;
+                    if (ppmsession_doSendKey(&key_cfg, key) == ESP_OK) {
+                        result = PPM_OK;
+                    } else {
+                        result = PPM_FAIL_UNLOCK_MEMORIES;
+                    }
+                } else {
+                    result = PPM_FAIL_INTERNAL;
+                }
+            } else {
+                result = PPM_FAIL_UNLOCK_MEMORIES;
+            }
+        } else {
+            result = PPM_OK;
         }
     } else {
         result = PPM_FAIL_INTERNAL;
@@ -452,6 +550,7 @@ static ppm_err_t ppmbtl_programEepromMemory(const mlx_chip_t * chip_info, bool b
                             session_cfg.pageX_ack_timeout = (uint16_t)(chip_info->memories.nv_memory->write_time *
                                                                        1.25);
                             session_cfg.session_ack_timeout = session_cfg.pageX_ack_timeout;
+                            session_cfg.eeprom_crc_func = ppmbtl_getEepromCrcFunc(chip_info->memories.nv_memory->type);
                             if (ppmsession_doEepromProgramming(&session_cfg,
                                                                currOff,
                                                                &content[0],
@@ -479,8 +578,9 @@ static ppm_err_t ppmbtl_verifyEepromMemory(const mlx_chip_t * chip_info, ihexCon
         if ((intelhex_minAddress(ihex) > memEnd) || (intelhex_maxAddress(ihex) < memStart)) {
             result = PPM_FAIL_MISSING_DATA;
         } else {
-            uint8_t *content = malloc(chip_info->memories.nv_memory->writeable);
-            if (content == NULL) {
+            uint8_t *content = malloc(chip_info->memories.nv_memory->length);
+            eeprom_crc_func_t crc_func = ppmbtl_getEepromCrcFunc(chip_info->memories.nv_memory->type);
+            if ((content == NULL) || (crc_func == NULL)) {
                 result = PPM_FAIL_INTERNAL;
             } else {
                 /* assemble blocks of eeprom pages */
@@ -507,7 +607,7 @@ static ppm_err_t ppmbtl_verifyEepromMemory(const mlx_chip_t * chip_info, ihexCon
                     }
                     if (currLen > 0) {
                         /* perform eeprom crc session */
-                        uint16_t hex_crc = crc_calc16bitCrc(&content[0], currLen, 0x1D0Fu);
+                        uint16_t hex_crc = crc_func((const uint16_t *)(&content[0]), currLen / 2);
                         uint16_t chip_crc;
                         ppm_session_config_t session_cfg = PPM_SESSION_EEPROM_CRC_DEFAULT;
                         session_cfg.page_size = chip_info->memories.nv_memory->page / sizeof(uint16_t);
@@ -527,13 +627,16 @@ static ppm_err_t ppmbtl_verifyEepromMemory(const mlx_chip_t * chip_info, ihexCon
 static ppm_err_t ppmbtl_checkAndDoProgKeysSession(const mlx_chip_t * chip_info, bool broadcast) {
     ppm_err_t result = PPM_FAIL_UNKNOWN;
 
-    if ((chip_info->bootloaders.ppm_loader != NULL) &&
-        (chip_info->bootloaders.ppm_loader->prog_keys != NULL)) {
-        ppm_session_config_t prog_keys_cfg = PPM_SESSION_PROG_KEYS_DEFAULT;
-        prog_keys_cfg.request_ack = !broadcast;
-        if (ppmsession_doFlashProgKeys(&prog_keys_cfg,
-                                       chip_info->bootloaders.ppm_loader->prog_keys->values,
-                                       chip_info->bootloaders.ppm_loader->prog_keys->length) == ESP_OK) {
+    if (chip_info->bootloaders.ppm_loader != NULL) {
+        if (chip_info->bootloaders.ppm_loader->prog_keys != NULL) {
+            ppm_session_config_t prog_keys_cfg = PPM_SESSION_PROG_KEYS_DEFAULT;
+            prog_keys_cfg.request_ack = !broadcast;
+            if (ppmsession_doFlashProgKeys(&prog_keys_cfg,
+                                           chip_info->bootloaders.ppm_loader->prog_keys->values,
+                                           chip_info->bootloaders.ppm_loader->prog_keys->length) == ESP_OK) {
+                result = PPM_OK;
+            }
+        } else {
             result = PPM_OK;
         }
     }
@@ -605,6 +708,7 @@ ppm_err_t ppmbtl_readChipInfo(bool manpow, uint16_t *project_id) {
 ppm_err_t ppmbtl_doAction(bool manpow,
                           bool broadcast,
                           uint32_t bitrate,
+                          const uint32_t flash_keys[4],
                           ppm_memory_t memory,
                           ppm_action_t action,
                           ihexContainer_t * ihex) {
@@ -621,6 +725,10 @@ ppm_err_t ppmbtl_doAction(bool manpow,
 
         const mlx_chip_t * chip_info = NULL;
         retval = ppmbtl_enterProgrammingMode(broadcast, bitrate, pattern_time, &chip_info);
+
+        if ((retval == PPM_OK) && (chip_info != NULL)) {
+            retval = ppmbtl_unlockMemories(chip_info, flash_keys);
+        }
 
         if ((retval == PPM_OK) && (chip_info != NULL)) {
             if (memory == PPM_MEM_FLASH) {
