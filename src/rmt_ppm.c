@@ -36,6 +36,7 @@
 #include "driver/rmt_rx.h"
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
@@ -83,8 +84,10 @@ static gpio_num_t rx_gpio_num = GPIO_NUM_MAX;
 
 /** RMT module clock (0.25us units = 6digits diff) */
 static uint32_t ppm_resolution_hz = 4000000u;
+
 /** Minimum pulse time for current baudrate [ns] */
 static uint32_t ppm_rx_min = 1000u;
+
 /** Maximum pulse time for current baudrate [ns] */
 static uint32_t ppm_rx_max = 22500u;
 
@@ -324,9 +327,6 @@ esp_err_t rmt_ppm_init(const rmt_ppm_config_t *cfg) {
     tx_gpio_num = cfg->tx_gpio_num;
     rx_gpio_num = cfg->rx_gpio_num;
 
-    ESP_ERROR_CHECK(rmt_ppm_reconfigure_tx(ppm_resolution_hz));
-    ESP_ERROR_CHECK(rmt_ppm_reconfigure_rx(ppm_resolution_hz));
-
     max_rx_symbols = max_rx_data_len * SYMBOLS_PER_BYTE;
     rmt_symbols_buffer = 0;
     rx_symbols[0] = calloc(max_rx_symbols, sizeof(rmt_symbol_word_t));
@@ -391,12 +391,23 @@ esp_err_t rmt_ppm_deinit(void) {
 }
 
 esp_err_t rmt_ppm_enable(void) {
-    return ESP_OK;
+    esp_err_t err = rmt_ppm_reconfigure_tx(ppm_resolution_hz);
+    if (err == ESP_OK) {
+        err = rmt_ppm_reconfigure_rx(ppm_resolution_hz);
+    }
+    return err;
 }
 
 esp_err_t rmt_ppm_disable(void) {
     if (rx_chan) {
         (void)rmt_disable(rx_chan);
+        (void)rmt_del_channel(rx_chan);
+        rx_chan = NULL;
+    }
+    if (tx_chan) {
+        (void)rmt_disable(tx_chan);
+        (void)rmt_del_channel(tx_chan);
+        tx_chan = NULL;
     }
     return ESP_OK;
 }
