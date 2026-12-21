@@ -71,6 +71,7 @@ ppm_err_t ppmbtl_readChipInfo(bool manpow, uint16_t *project_id);
  * @param[in]  manpow  enable manual power cycling.
  * @param[in]  broadcast  enable broadcast mode during upload.
  * @param[in]  bitrate  bitrate to be used during bootloader operations.
+ * @param[in]  flash_keys  flash protection keys for the chip (NULL or all 0's for chip default key).
  * @param[in]  memory  memory type to perform action on.
  * @param[in]  action  action type to perform.
  * @param[in]  ihex  intel hex container to perform action with.
@@ -79,6 +80,7 @@ ppm_err_t ppmbtl_readChipInfo(bool manpow, uint16_t *project_id);
 ppm_err_t ppmbtl_doAction(bool manpow,
                           bool broadcast,
                           uint32_t bitrate,
+                          const uint32_t flash_keys[4],
                           ppm_memory_t memory,
                           ppm_action_t action,
                           ihexContainer_t * ihex);

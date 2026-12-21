@@ -49,6 +49,7 @@ static const struct {
     {PPM_FAIL_MISSING_DATA, "no data for the memory in the hex file"},
     {PPM_FAIL_PROGRAMMING_FAILED, "programming failed"},
     {PPM_FAIL_VERIFY_FAILED, "verification failed"},
+    {PPM_FAIL_UNLOCK_MEMORIES, "failed unlocking memories"},
     {PPM_FAIL_VSUP_LOW, "supply voltage too low"},
     {PPM_FAIL_CHIP_POWERED, "chip is still powered and cannot be reset"},
 };

@@ -48,6 +48,31 @@ extern "C" {
             .pageX_ack_timeout = 0u, \
             .session_ack_timeout = 10u, \
             .crc_func = NULL, \
+            .eeprom_crc_func = NULL, \
+}
+
+/** Request security seed PPM session default configuration */
+#define PPM_SESSION_REQUEST_SEED_DEFAULT { \
+            .session_id = PPM_SESSION_REQUEST_SEED, \
+            .page_size = 0u, \
+            .request_ack = true, \
+            .page0_ack_timeout = 0u, \
+            .pageX_ack_timeout = 0u, \
+            .session_ack_timeout = 10u, \
+            .crc_func = NULL, \
+            .eeprom_crc_func = NULL, \
+}
+
+/** Send security key PPM session default configuration */
+#define PPM_SESSION_SEND_KEY_DEFAULT { \
+            .session_id = PPM_SESSION_SEND_KEY, \
+            .page_size = 0u, \
+            .request_ack = true, \
+            .page0_ack_timeout = 0u, \
+            .pageX_ack_timeout = 0u, \
+            .session_ack_timeout = 10u, \
+            .crc_func = NULL, \
+            .eeprom_crc_func = NULL, \
 }
 
 /** Programming keys PPM session default configuration */
@@ -59,6 +84,7 @@ extern "C" {
             .pageX_ack_timeout = 10u, \
             .session_ack_timeout = 10u, \
             .crc_func = NULL, \
+            .eeprom_crc_func = NULL, \
 }
 
 /** Amalthea flash programming PPM session default configuration */
@@ -70,6 +96,7 @@ extern "C" {
             .pageX_ack_timeout = 10u, \
             .session_ack_timeout = 10u, \
             .crc_func = crc_calc24bitCrc, \
+            .eeprom_crc_func = NULL, \
 }
 
 /** Ganymede XFE flash programming PPM session default configuration */
@@ -81,6 +108,7 @@ extern "C" {
             .pageX_ack_timeout = 10u, \
             .session_ack_timeout = 10u, \
             .crc_func = crc_calcGanyXfeCrc, \
+            .eeprom_crc_func = NULL, \
 }
 
 /** Ganymede KF flash programming PPM session default configuration */
@@ -92,6 +120,19 @@ extern "C" {
             .pageX_ack_timeout = 10u, \
             .session_ack_timeout = 10u, \
             .crc_func = crc_calcGanyKfCrc, \
+            .eeprom_crc_func = NULL, \
+}
+
+/** Ganymede KF2 flash programming PPM session default configuration */
+#define PPM_SESSION_FLASH_PROG_GANY_KF2_DEFAULT { \
+            .session_id = PPM_SESSION_FLASH_PROG, \
+            .page_size = 64u, \
+            .request_ack = true, \
+            .page0_ack_timeout = 100u, \
+            .pageX_ack_timeout = 10u, \
+            .session_ack_timeout = 10u, \
+            .crc_func = crc_calcGanyKf2FlashCrc, \
+            .eeprom_crc_func = NULL, \
 }
 
 /** EEPROM programming PPM session default configuration */
@@ -103,6 +144,7 @@ extern "C" {
             .pageX_ack_timeout = 15u, \
             .session_ack_timeout = 17u, \
             .crc_func = NULL, \
+            .eeprom_crc_func = crc_calc16bitCrcCcit, \
 }
 
 /** IUM programming PPM session default configuration */
@@ -114,6 +156,7 @@ extern "C" {
             .pageX_ack_timeout = 8u, \
             .session_ack_timeout = 10u, \
             .crc_func = NULL, \
+            .eeprom_crc_func = crc_calc16bitCrcCcit, \
 }
 
 /** Flash CS programming PPM session default configuration */
@@ -125,6 +168,7 @@ extern "C" {
             .pageX_ack_timeout = 7u, \
             .session_ack_timeout = 15u, \
             .crc_func = NULL, \
+            .eeprom_crc_func = NULL, \
 }
 
 /** Flash CRC PPM session default configuration */
@@ -136,6 +180,7 @@ extern "C" {
             .pageX_ack_timeout = 0u, \
             .session_ack_timeout = 5u, \
             .crc_func = NULL, \
+            .eeprom_crc_func = NULL, \
 }
 
 /** EEPROM CRC PPM session default configuration */
@@ -147,6 +192,7 @@ extern "C" {
             .pageX_ack_timeout = 0u, \
             .session_ack_timeout = 5u, \
             .crc_func = NULL, \
+            .eeprom_crc_func = NULL, \
 }
 
 /** IUM CRC PPM session default configuration */
@@ -158,6 +204,7 @@ extern "C" {
             .pageX_ack_timeout = 0u, \
             .session_ack_timeout = 8u, \
             .crc_func = NULL, \
+            .eeprom_crc_func = NULL, \
 }
 
 /** Flash CS CRC PPM session default configuration */
@@ -169,6 +216,7 @@ extern "C" {
             .page0_ack_timeout = 0u, \
             .session_ack_timeout = 5u, \
             .crc_func = NULL, \
+            .eeprom_crc_func = NULL, \
 }
 
 /** Reset PPM session default configuration */
@@ -180,6 +228,7 @@ extern "C" {
             .page0_ack_timeout = 0u, \
             .session_ack_timeout = 10u, \
             .crc_func = NULL, \
+            .eeprom_crc_func = NULL, \
 }
 
 /** Send unlock session mode on the bus
@@ -190,6 +239,24 @@ extern "C" {
  * @return  an error code representing the result of the operation.
  */
 esp_err_t ppmsession_doUnlock(const ppm_session_config_t * config, uint16_t * project_id);
+
+/** Send request security seed session on the bus
+ *
+ * @param[in]  config  session configuration.
+ * @param[out]  seed  in case acknowledge request is enabled this will get the seed of the slave.
+ *
+ * @return  an error code representing the result of the operation.
+ */
+esp_err_t ppmsession_doRequestSeed(const ppm_session_config_t * config, uint32_t * seed);
+
+/** Send security key session on the bus
+ *
+ * @param[in]  config  session configuration.
+ * @param[in]  key  security key to be transferred to the slave.
+ *
+ * @return  an error code representing the result of the operation.
+ */
+esp_err_t ppmsession_doSendKey(const ppm_session_config_t * config, uint32_t key);
 
 /** Send flash programming keys session on the bus
  *

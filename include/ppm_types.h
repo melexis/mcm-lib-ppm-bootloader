@@ -85,6 +85,8 @@ typedef enum session_id_e {
     PPM_SESSION_CHIP_RESET = 0x45u,     /**< chip reset session id */
     PPM_SESSION_EEPROM_CRC = 0x47u,     /**< eeprom crc session id */
     PPM_SESSION_FLASH_CS_CRC = 0x48u,   /**< flash cs crc session id */
+    PPM_SESSION_REQUEST_SEED = 0x49u,   /**< request security seed session id */
+    PPM_SESSION_SEND_KEY = 0x4Au,       /**< send security key session id */
 } ppm_session_id_t;                     /**< PPM session id type */
 
 /** PPM session configuration structure */
@@ -95,7 +97,8 @@ typedef struct ppm_session_s {
     uint16_t pageX_ack_timeout;         /**< page acknowledge timeout (ms) */
     uint16_t page0_ack_timeout;         /**< first page acknowledge timeout (ms) */
     uint16_t session_ack_timeout;       /**< session acknowledge timeout (ms) */
-    flash_crc_func_t crc_func;          /**< memory crc calculation method */
+    flash_crc_func_t crc_func;          /**< flash memory crc calculation method */
+    eeprom_crc_func_t eeprom_crc_func;  /**< eeprom memory crc calculation method */
 } ppm_session_config_t;                 /**< PPM session configuration type */
 
 /** PPM memory types enum */
