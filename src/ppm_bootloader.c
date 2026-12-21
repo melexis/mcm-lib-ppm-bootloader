@@ -563,40 +563,64 @@ ppm_err_t ppmbtl_readChipInfo(bool manpow, uint16_t *project_id) {
     uint32_t pattern_time = 50000u;
     if (manpow) {
         pattern_time = 100000u;
-    } else if (ppmbtl_chipPowered()) {
-        ppmbtl_chipPower(false);
-        vTaskDelay(100 / portTICK_PERIOD_MS);
-    }
+    } else {
+        if (ppmbtl_chipPowered()) {
+            ppmbtl_chipPower(false);
+            vTaskDelay(100 / portTICK_PERIOD_MS);
+        }
 
-    if (rmt_ppm_send_enter_ppm_pattern(pattern_time) != ESP_OK) {
-        retval = PPM_FAIL_BTL_ENTER_PPM_MODE;
-    }
+        int32_t vsup = ppmbtl_getVSupply();
+        if (vsup < 4500) {
+            ESP_LOGE(TAG, "Vsup level is too low %i mV", (int)vsup);
+            retval = PPM_FAIL_VSUP_LOW;
+        }
 
-    esp_rom_delay_us(5000);
-
-    if ((retval == PPM_OK) && (rmt_ppm_set_bitrate(300000u) != ESP_OK)) {
-        retval = PPM_FAIL_SET_BAUD;
-    }
-
-    if ((retval == PPM_OK) && (rmt_ppm_send_calibration_frame() != ESP_OK)) {
-        retval = PPM_FAIL_CALIBRATION;
-    }
-
-    if (retval == PPM_OK) {
-        ppm_session_config_t unlock_cfg = PPM_SESSION_UNLOCK_DEFAULT;
-        unlock_cfg.request_ack = true;
-        if (ppmsession_doUnlock(&unlock_cfg, project_id) != ESP_OK) {
-            retval = PPM_FAIL_UNLOCK;
+        /* wait for chip voltage to decrease below 650 mV so the chip RSTAT bit resets */
+        int32_t vchip;
+        for (int i = 0; i < 40; i++) {
+            vchip = ppmbtl_getVChip();
+            if (vchip < 650) {
+                break;
+            }
+            vTaskDelay(50 / portTICK_PERIOD_MS);
+        }
+        if (vchip > 2000) {
+            ESP_LOGE(TAG, "Vchip level is too high %i mV, chip not properly reset", (int)vchip);
+            retval = PPM_FAIL_CHIP_POWERED;
         }
     }
 
-    uint16_t proj_id_resp;
-    ppm_session_config_t reset_cfg = PPM_SESSION_CHIP_RESET_DEFAULT;
-    reset_cfg.request_ack = false;
-    (void)ppmsession_doChipReset(&reset_cfg, &proj_id_resp);
+    if (retval == PPM_OK) {
+        if (rmt_ppm_send_enter_ppm_pattern(pattern_time) != ESP_OK) {
+            retval = PPM_FAIL_BTL_ENTER_PPM_MODE;
+        }
 
-    if (!manpow) {
-        ppmbtl_chipPower(false);
+        esp_rom_delay_us(5000);
+
+        if ((retval == PPM_OK) && (rmt_ppm_set_bitrate(300000u) != ESP_OK)) {
+            retval = PPM_FAIL_SET_BAUD;
+        }
+
+        if ((retval == PPM_OK) && (rmt_ppm_send_calibration_frame() != ESP_OK)) {
+            retval = PPM_FAIL_CALIBRATION;
+        }
+
+        if (retval == PPM_OK) {
+            ppm_session_config_t unlock_cfg = PPM_SESSION_UNLOCK_DEFAULT;
+            unlock_cfg.request_ack = true;
+            if (ppmsession_doUnlock(&unlock_cfg, project_id) != ESP_OK) {
+                retval = PPM_FAIL_UNLOCK;
+            }
+        }
+
+        uint16_t proj_id_resp;
+        ppm_session_config_t reset_cfg = PPM_SESSION_CHIP_RESET_DEFAULT;
+        reset_cfg.request_ack = false;
+        (void)ppmsession_doChipReset(&reset_cfg, &proj_id_resp);
+
+        if (!manpow) {
+            ppmbtl_chipPower(false);
+        }
     }
 
     return retval;
@@ -608,54 +632,78 @@ ppm_err_t ppmbtl_doAction(bool manpow,
                           ppm_memory_t memory,
                           ppm_action_t action,
                           ihexContainer_t * ihex) {
-    ppm_err_t retval = PPM_FAIL_UNKNOWN;
+    ppm_err_t retval = PPM_OK;
 
     if (ihex != NULL) {
         uint32_t pattern_time = 50000u;
         if (manpow) {
             pattern_time = 100000u;
-        } else if (ppmbtl_chipPowered()) {
-            ppmbtl_chipPower(false);
-            vTaskDelay(100 / portTICK_PERIOD_MS);
-        }
+        } else {
+            if (ppmbtl_chipPowered()) {
+                ppmbtl_chipPower(false);
+                vTaskDelay(100 / portTICK_PERIOD_MS);
+            }
 
-        const mlx_chip_t * chip_info = NULL;
-        retval = ppmbtl_enterProgrammingMode(broadcast, bitrate, pattern_time, &chip_info);
+            int32_t vsup = ppmbtl_getVSupply();
+            if (vsup < 4500) {
+                ESP_LOGE(TAG, "Vsup level is too low %i mV", (int)vsup);
+                retval = PPM_FAIL_VSUP_LOW;
+            }
 
-        if ((retval == PPM_OK) && (chip_info != NULL)) {
-            if (memory == PPM_MEM_FLASH) {
-                if (action == PPM_ACT_PROGRAM) {
-                    retval = ppmbtl_programFlashMemory(chip_info, broadcast, ihex);
-                } else if (action == PPM_ACT_VERIFY) {
-                    retval = ppmbtl_verifyFlashMemory(chip_info, ihex);
+            /* wait for chip voltage to decrease below 650 mV so the chip RSTAT bit resets */
+            int32_t vchip;
+            for (int i = 0; i < 40; i++) {
+                vchip = ppmbtl_getVChip();
+                if (vchip < 650) {
+                    break;
                 }
-            } else if (memory == PPM_MEM_FLASH_CS) {
-                if (chip_info->bootloaders.ppm_loader->flash_cs_programming_session) {
-                    if (action == PPM_ACT_PROGRAM) {
-                        retval = ppmbtl_programFlashCsMemory(chip_info, broadcast, ihex);
-                    } else if (action == PPM_ACT_VERIFY) {
-                        retval = ppmbtl_verifyFlashCsMemory(chip_info, ihex);
-                    }
-                } else {
-                    retval = PPM_FAIL_ACTION_NOT_SUPPORTED;
-                }
-            } else if (memory == PPM_MEM_NVRAM) {
-                if (action == PPM_ACT_PROGRAM) {
-                    retval = ppmbtl_programEepromMemory(chip_info, broadcast, ihex);
-                } else if (action == PPM_ACT_VERIFY) {
-                    if (chip_info->bootloaders.ppm_loader->eeprom_verification_session) {
-                        retval = ppmbtl_verifyEepromMemory(chip_info, ihex);
-                    } else {
-                        retval = PPM_FAIL_ACTION_NOT_SUPPORTED;
-                    }
-                }
+                vTaskDelay(50 / portTICK_PERIOD_MS);
+            }
+            if (vchip > 2000) {
+                ESP_LOGE(TAG, "Vchip level is too high %i mV, chip not properly reset", (int)vchip);
+                retval = PPM_FAIL_CHIP_POWERED;
             }
         }
 
-        (void)ppmbtl_exitProgrammingMode(chip_info, broadcast);
+        if (retval == PPM_OK) {
+            const mlx_chip_t * chip_info = NULL;
+            retval = ppmbtl_enterProgrammingMode(broadcast, bitrate, pattern_time, &chip_info);
 
-        if (!manpow) {
-            ppmbtl_chipPower(false);
+            if ((retval == PPM_OK) && (chip_info != NULL)) {
+                if (memory == PPM_MEM_FLASH) {
+                    if (action == PPM_ACT_PROGRAM) {
+                        retval = ppmbtl_programFlashMemory(chip_info, broadcast, ihex);
+                    } else if (action == PPM_ACT_VERIFY) {
+                        retval = ppmbtl_verifyFlashMemory(chip_info, ihex);
+                    }
+                } else if (memory == PPM_MEM_FLASH_CS) {
+                    if (chip_info->bootloaders.ppm_loader->flash_cs_programming_session) {
+                        if (action == PPM_ACT_PROGRAM) {
+                            retval = ppmbtl_programFlashCsMemory(chip_info, broadcast, ihex);
+                        } else if (action == PPM_ACT_VERIFY) {
+                            retval = ppmbtl_verifyFlashCsMemory(chip_info, ihex);
+                        }
+                    } else {
+                        retval = PPM_FAIL_ACTION_NOT_SUPPORTED;
+                    }
+                } else if (memory == PPM_MEM_NVRAM) {
+                    if (action == PPM_ACT_PROGRAM) {
+                        retval = ppmbtl_programEepromMemory(chip_info, broadcast, ihex);
+                    } else if (action == PPM_ACT_VERIFY) {
+                        if (chip_info->bootloaders.ppm_loader->eeprom_verification_session) {
+                            retval = ppmbtl_verifyEepromMemory(chip_info, ihex);
+                        } else {
+                            retval = PPM_FAIL_ACTION_NOT_SUPPORTED;
+                        }
+                    }
+                }
+            }
+
+            (void)ppmbtl_exitProgrammingMode(chip_info, broadcast);
+
+            if (!manpow) {
+                ppmbtl_chipPower(false);
+            }
         }
     } else {
         retval = PPM_FAIL_INV_HEX_FILE;
@@ -670,4 +718,12 @@ void __attribute__((weak)) ppmbtl_chipPower(bool enable) {
 
 bool __attribute__((weak)) ppmbtl_chipPowered(void) {
     return false;
+}
+
+int32_t __attribute__((weak)) ppmbtl_getVSupply(void) {
+    return -1;
+}
+
+int32_t __attribute__((weak)) ppmbtl_getVChip(void) {
+    return -1;
 }

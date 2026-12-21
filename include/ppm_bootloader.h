@@ -96,6 +96,18 @@ void ppmbtl_chipPower(bool enable);
  */
 bool ppmbtl_chipPowered(void);
 
+/** Library callout to get the input supply voltage level (voltage before power switch)
+ *
+ * @retval  input supply voltage level in mV
+ */
+int32_t ppmbtl_getVSupply(void);
+
+/** Library callout to get the chip supply voltage level (voltage after power switch)
+ *
+ * @retval  chip supply voltage level in mV
+ */
+int32_t ppmbtl_getVChip(void);
+
 /** @} */
 
 #ifdef __cplusplus
