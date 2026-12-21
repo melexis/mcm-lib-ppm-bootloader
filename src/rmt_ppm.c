@@ -409,6 +409,14 @@ esp_err_t rmt_ppm_disable(void) {
         (void)rmt_del_channel(tx_chan);
         tx_chan = NULL;
     }
+    if ((tx_gpio_num != GPIO_NUM_NC) && (tx_gpio_num < GPIO_NUM_MAX)) {
+#if (CONFIG_PPM_BOOTLOADER_TX_INVERT)
+        (void)gpio_set_level(tx_gpio_num, 1u);
+#else
+        (void)gpio_set_level(tx_gpio_num, 0u);
+#endif
+        (void)gpio_set_direction(tx_gpio_num, GPIO_MODE_OUTPUT);
+    }
     return ESP_OK;
 }
 
