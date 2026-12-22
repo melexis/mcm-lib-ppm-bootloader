@@ -48,6 +48,8 @@ typedef enum ppm_err_e {
     PPM_FAIL_PROGRAMMING_FAILED = -24,         /**< programming failed */
     PPM_FAIL_VERIFY_FAILED = -25,              /**< verification failed */
     PPM_FAIL_UNLOCK_MEMORIES = -26,            /**< failed unlocking memories */
+    PPM_FAIL_VSUP_LOW = -27,                   /**< supply voltage too low */
+    PPM_FAIL_CHIP_POWERED = -28,               /**< chip is still powered and cannot be reset */
 } ppm_err_t;                                   /**< PPM bootloader error code type */
 
 /** Convert a PPM bootloader error code in a human readable message
