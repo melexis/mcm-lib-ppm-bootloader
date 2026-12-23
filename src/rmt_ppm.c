@@ -30,6 +30,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "esp_idf_version.h"
 #include "esp_log.h"
 #include "driver/gpio.h"
 #include "driver/rmt_tx.h"
@@ -140,11 +141,19 @@ static esp_err_t rmt_ppm_reconfigure_tx(uint32_t resolution_hz) {
 #endif
     };
 
+#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(6, 0, 0)
     if (tx_gpio_num == rx_gpio_num) {
         tx_cfg.flags.io_od_mode = true;
     }
+#endif
 
     esp_err_t err = rmt_new_tx_channel(&tx_cfg, &tx_chan);
+
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+    if ((err == ESP_OK) && (tx_gpio_num == rx_gpio_num)) {
+        err = gpio_od_enable(tx_gpio_num);
+    }
+#endif
 
     if (err == ESP_OK) {
         /* Register TX done callback */
