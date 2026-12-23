@@ -6,7 +6,7 @@ idf_component_register(
          "src/rmt_ppm_encoder.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "src"
-    REQUIRES driver
+    REQUIRES esp_driver_gpio
              esp_driver_rmt
              intelhex
              mlx_crc
